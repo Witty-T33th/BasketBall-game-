@@ -1,0 +1,251 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Simple Basketball</title>
+    <style>
+        body {
+            margin: 0;
+            display: flex;
+            font-family: Arial, sans-serif;
+            height: 100vh;
+            background: #eee;
+            align-items: center;
+            justify-content: center;
+        }
+
+        #container {
+            display: flex;
+            background: #222;
+            border-radius: 8px;
+            overflow: hidden;
+            box-shadow: 0 0 15px rgba(0,0,0,0.5);
+        }
+
+        #scoreboard {
+            width: 160px;
+            background: #111;
+            color: white;
+            padding: 20px;
+            box-sizing: border-box;
+        }
+
+            #scoreboard h2 {
+                margin-top: 0;
+                font-weight: normal;
+                font-size: 22px;
+                text-align: center;
+            }
+
+            #scoreboard div {
+                font-size: 18px;
+                margin: 15px 0;
+                text-align: center;
+            }
+
+        #resetBtn {
+            width: 100%;
+            padding: 10px;
+            font-size: 18px;
+            cursor: pointer;
+            border: none;
+            border-radius: 5px;
+            background: #f04e23;
+            color: white;
+            transition: background 0.3s;
+        }
+
+            #resetBtn:hover {
+                background: #d33e12;
+            }
+
+        #gameCanvas {
+            background: #87ceeb;
+            display: block;
+            border-left: 2px solid #444;
+            cursor: crosshair;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div id="scoreboard">
+            <h2>Scoreboard</h2>
+            <div>Shots: <span id="shots">0</span></div>
+            <div>Makes: <span id="makes">0</span></div>
+            <button id="resetBtn">Reset</button>
+        </div>
+        <canvas id="gameCanvas" width="700" height="500"></canvas>
+    </div>
+
+    <script>
+        (() => {
+            const canvas = document.getElementById('gameCanvas');
+            const ctx = canvas.getContext('2d');
+            const shotsEl = document.getElementById('shots');
+            const makesEl = document.getElementById('makes');
+            const resetBtn = document.getElementById('resetBtn');
+
+            let shots = 0, makes = 0;
+
+            // Ball start position - bottom left-ish
+            const ballStart = { x: 120, y: 440 };
+            let ball = { ...ballStart, r: 20, vx: 0, vy: 0, moving: false };
+
+            const gravity = 0.6;
+            const groundY = 480; // ground y pos fixed
+
+            const hoop = {
+                x: 580,
+                y: 250,
+                w: 70,
+                h: 12,
+                rimR: 25
+            };
+
+            function draw() {
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+                // Ground (small brown strip)
+                ctx.fillStyle = '#654321';
+                ctx.fillRect(0, groundY, canvas.width, canvas.height - groundY);
+
+                // Hoop backboard
+                ctx.fillStyle = '#ccc';
+                ctx.fillRect(hoop.x + hoop.w, hoop.y - 50, 12, 70);
+
+                // Hoop rim
+                ctx.strokeStyle = 'red';
+                ctx.lineWidth = 5;
+                ctx.beginPath();
+                ctx.arc(hoop.x + hoop.w / 2, hoop.y, hoop.rimR, 0, Math.PI, false);
+                ctx.stroke();
+
+                // Ball
+                ctx.fillStyle = 'orange';
+                ctx.beginPath();
+                ctx.arc(ball.x, ball.y, ball.r, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            function update() {
+                if (ball.moving) {
+                    ball.vy += gravity;
+                    ball.x += ball.vx;
+                    ball.y += ball.vy;
+
+                    // Bounce on ground
+                    if (ball.y + ball.r > groundY) {
+                        ball.y = groundY - ball.r;
+                        ball.vy *= -0.6;
+                        ball.vx *= 0.7;
+                        if (Math.abs(ball.vy) < 1) {
+                            ball.moving = false;
+                            resetBall();
+                        }
+                    }
+
+                    // Check if ball passes through hoop rim
+                    if (
+                        ball.x > hoop.x &&
+                        ball.x < hoop.x + hoop.w &&
+                        ball.y > hoop.y - hoop.rimR &&
+                        ball.y < hoop.y + hoop.rimR
+                    ) {
+                        makes++;
+                        shots++;
+                        updateScore();
+                        resetBall();
+                    }
+                }
+            }
+
+            function resetBall() {
+                ball.moving = false;
+                ball.vx = 0;
+                ball.vy = 0;
+                ball.x = ballStart.x;
+                ball.y = ballStart.y;
+            }
+
+            function updateScore() {
+                shotsEl.textContent = shots;
+                makesEl.textContent = makes;
+            }
+
+            let dragging = false;
+            let dragStart = null;
+
+            canvas.addEventListener('mousedown', (e) => {
+                // Allow drag only if ball not moving and mouse down below ball start Y (for big drag area)
+                if (!ball.moving && e.offsetY > ballStart.y - 50) {
+                    dragging = true;
+                    dragStart = { x: e.offsetX, y: e.offsetY };
+                }
+            });
+
+            canvas.addEventListener('mouseup', (e) => {
+                if (dragging) {
+                    dragging = false;
+                    const dx = dragStart.x - e.offsetX;
+                    const dy = dragStart.y - e.offsetY;
+
+                    // Calculate drag distance
+                    const dragDist = Math.sqrt(dx * dx + dy * dy);
+
+                    // Max power limit
+                    const maxPower = 35;
+
+                    // Power scaling factor - smaller drag translates to bigger velocity
+                    let powerScale = 0.6;
+
+                    // Velocity vector scaled with power and clamped to maxPower
+                    let vx = Math.min(dx * powerScale, maxPower);
+                    let vy = Math.min(dy * powerScale, maxPower);
+
+                    // Flip signs because dragging backward/up should propel forward/up
+                    ball.vx = vx;
+                    ball.vy = vy;
+                    ball.moving = true;
+                    shots++;
+                    updateScore();
+                }
+            });
+
+            function drawDragLine() {
+                if (dragging) {
+                    ctx.strokeStyle = 'black';
+                    ctx.lineWidth = 3;
+                    ctx.beginPath();
+                    ctx.moveTo(ball.x, ball.y);
+                    ctx.lineTo(canvas.mouseX, canvas.mouseY);
+                    ctx.stroke();
+                }
+            }
+
+            canvas.addEventListener('mousemove', (e) => {
+                canvas.mouseX = e.offsetX;
+                canvas.mouseY = e.offsetY;
+            });
+
+            resetBtn.addEventListener('click', () => {
+                shots = 0;
+                makes = 0;
+                updateScore();
+                resetBall();
+            });
+
+            function loop() {
+                update();
+                draw();
+                drawDragLine();
+                requestAnimationFrame(loop);
+            }
+
+            updateScore();
+            loop();
+        })();
+    </script>
+</body>
+</html>
